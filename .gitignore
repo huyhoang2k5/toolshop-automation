@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Playwright and test reports
+test-results/
+playwright-report/
+report.html
+reports/
+*.zip
+
+# Authentication and environment
+.env
+.env.*
+!.env.example
+!.env.buggy.example
+.auth/
+storage_state*.json
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db

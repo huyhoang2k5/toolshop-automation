@@ -1,0 +1,19 @@
+{
+    "billing_address": {
+        "country_code": "NL",
+        "country_name": "Netherlands",
+        "postal_code": "1012AB",
+        "house_number": "12",
+        "street": "Damrak",
+        "city": "Amsterdam",
+        "state": "North Holland"
+    },
+    "payment_methods": {
+        "Cash on Delivery": {},
+        "Bank Transfer": {
+            "bank_name": "Demo Practice Bank",
+            "account_name": "Automation Customer",
+            "account_number": "0000123456"
+        }
+    }
+}

@@ -1,0 +1,73 @@
+name: toolshop
+
+services:
+  mariadb:
+    image: yobasystems/alpine-mariadb:10.6.11
+    restart: unless-stopped
+    expose:
+      - "3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_USER: ${MYSQL_USER:-user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-toolshop}
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    networks:
+      - toolshop-net
+
+  laravel-api:
+    image: testsmith/practice-software-testing-${TOOLSHOP_SPRINT:-sprint5}-api:${TOOLSHOP_IMAGE_TAG:-2.5}
+    restart: unless-stopped
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    environment:
+      APP_ENV: local
+      # Upstream prebuilt Angular UI images (:2.5) compile apiUrl='http://localhost:8091'
+      # inside src/environments/environment.ts, so host API port 8091 stays fixed.
+      APP_URL: http://localhost:8091
+      DB_CONNECTION: mysql
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_DATABASE: ${MYSQL_DATABASE:-toolshop}
+      DB_USERNAME: ${MYSQL_USER:-user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-root}
+      PHP_OPCACHE_VALIDATE_TIMESTAMPS: "1"
+      DISABLE_LOGGING: ${DISABLE_LOGGING:-true}
+    volumes:
+      - laravel-app-code:/var/www
+    networks:
+      - toolshop-net
+
+  web:
+    # Upstream testsmith/practice-software-testing-web publishes only the :latest tag.
+    image: testsmith/practice-software-testing-web:${TOOLSHOP_WEB_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      laravel-api:
+        condition: service_started
+    ports:
+      - "8091:80"
+    networks:
+      - toolshop-net
+
+  angular-ui:
+    image: testsmith/practice-software-testing-${TOOLSHOP_SPRINT:-sprint5}-ui:${TOOLSHOP_IMAGE_TAG:-2.5}
+    restart: unless-stopped
+    ports:
+      - "${TOOLSHOP_UI_PORT:-4200}:4200"
+    command: ["ng", "serve", "--host", "0.0.0.0", "--port", "4200"]
+    networks:
+      - toolshop-net
+
+volumes:
+  laravel-app-code:
+
+networks:
+  toolshop-net:
+    driver: bridge

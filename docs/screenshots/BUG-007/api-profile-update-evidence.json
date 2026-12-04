@@ -1,0 +1,32 @@
+{
+  "bug_id": "BUG-007",
+  "title": "API update user profile returns success=true without persisting updated first_name",
+  "environment": "BUGGY (https://with-bugs.practicesoftwaretesting.com / https://api-with-bugs.practicesoftwaretesting.com)",
+  "test_node_id": "tests/api/test_auth.py::test_profile_update_first_name_persists_changes",
+  "evidence_type": "sanitized_trace_viewer_screenshots_and_json_summary",
+  "verified_runs": [
+    "Stage 3 BUGGY",
+    "Stage 7 BUGGY",
+    "Stage 8 BUGGY (79.58s batch)"
+  ],
+  "requests": [
+    {
+      "step": 1,
+      "method": "PUT",
+      "endpoint": "/users/20",
+      "submitted_first_name_sample": "Updated8ca90d",
+      "response_status": 200,
+      "response_body": {
+        "success": true
+      }
+    },
+    {
+      "step": 2,
+      "method": "GET",
+      "endpoint": "/users/me",
+      "response_status": 200,
+      "observed_first_name": "Automation",
+      "note": "Captured from sanitized copy of Stage 8 trace-1.zip in Playwright Trace Viewer; password field redacted to ***REDACTED*** and tokens/headers stripped."
+    }
+  ]
+}

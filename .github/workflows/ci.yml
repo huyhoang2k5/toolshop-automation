@@ -1,0 +1,318 @@
+name: Toolshop Automation CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      buggy_target:
+        description: "BUGGY environment target ('docker' = local sprint5-with-bugs:2.5, 'public' = with-bugs.practicesoftwaretesting.com)"
+        required: false
+        default: docker
+        type: choice
+        options:
+          - docker
+          - public
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  prod-cross-browser:
+    name: PROD (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser:
+          - chromium
+          - firefox
+          - webkit
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start local Toolshop containers (PROD)
+        env:
+          TOOLSHOP_SPRINT: sprint5
+          TOOLSHOP_IMAGE_TAG: "2.5"
+          TOOLSHOP_WEB_TAG: latest
+          DISABLE_LOGGING: "true"
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          PLAYWRIGHT_VERSION="$(python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))")"
+          echo "PLAYWRIGHT_VERSION=${PLAYWRIGHT_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright browser binaries
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-${{ matrix.browser }}-
+
+      - name: Install Playwright browser and OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install --with-deps "${{ matrix.browser }}"
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: python -m playwright install-deps "${{ matrix.browser }}"
+
+      - name: Initialize and seed Toolshop database
+        run: |
+          echo "Waiting for MariaDB readiness..."
+          for i in $(seq 1 30); do
+            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T mariadb \
+              sh -c 'mysqladmin ping -h localhost -u root -p"$MYSQL_ROOT_PASSWORD" --silent' 2>/dev/null; then
+              echo "MariaDB is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "MariaDB failed to become ready within timeout."
+              exit 1
+            fi
+            sleep 2
+          done
+
+          echo "Running Laravel migrations and seeders..."
+          for i in $(seq 1 10); do
+            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T laravel-api \
+              php artisan migrate:fresh --seed --force; then
+              echo "Database migration and seed completed."
+              break
+            fi
+            if [ "$i" -eq 10 ]; then
+              echo "Laravel migration/seed failed after retries."
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Wait for Toolshop API and UI readiness
+        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --timeout 240 --interval 2
+
+      - name: Run full pytest suite on PROD (${{ matrix.browser }})
+        env:
+          TEST_ENV: prod
+          BASE_URL: http://localhost:4200
+          API_URL: http://localhost:8091
+          ROUTE_PREFIX: ""
+        run: |
+          mkdir -p "reports/ci/prod-${{ matrix.browser }}/artifacts"
+          python -m pytest \
+            --env=prod \
+            --browser "${{ matrix.browser }}" \
+            -n 2 \
+            --reruns 1 \
+            --html="reports/ci/prod-${{ matrix.browser }}/report.html" \
+            --self-contained-html \
+            --output="reports/ci/prod-${{ matrix.browser }}/artifacts" \
+            -v
+
+      - name: Capture Toolshop container diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p "reports/ci/prod-${{ matrix.browser }}"
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop ps > "reports/ci/prod-${{ matrix.browser }}/docker-ps.txt" || true
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop logs --no-color --tail=200 > "reports/ci/prod-${{ matrix.browser }}/docker-compose.log" || true
+
+      - name: Sanitize and verify CI artifacts
+        id: sanitize
+        if: always()
+        run: |
+          if [ -d "reports/ci/prod-${{ matrix.browser }}" ]; then
+            python -m utils.sanitize_artifacts "reports/ci/prod-${{ matrix.browser }}" --strict
+          fi
+
+      - name: Upload sanitized PROD report and artifacts
+        if: ${{ !cancelled() && steps.sanitize.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolshop-prod-${{ matrix.browser }}-artifacts
+          path: reports/ci/prod-${{ matrix.browser }}
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Report PROD sanitizer failure diagnostics
+        if: ${{ !cancelled() && steps.sanitize.outcome != 'success' }}
+        run: |
+          echo "::error::Artifact sanitization failed for prod-${{ matrix.browser }}; artifacts were withheld from upload."
+          {
+            echo "### Artifact Upload Withheld (PROD ${{ matrix.browser }})"
+            echo "Sanitizer strict check detected unredacted sensitive data or corrupt ZIP. See sanitizer logs above."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tear down Toolshop containers and volumes
+        if: always()
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop down -v --remove-orphans
+
+  buggy-regression:
+    name: BUGGY Regression (chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    env:
+      BUGGY_TARGET: ${{ inputs.buggy_target || 'docker' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start local Toolshop containers (BUGGY Docker)
+        if: ${{ env.BUGGY_TARGET == 'docker' }}
+        env:
+          TOOLSHOP_SPRINT: sprint5-with-bugs
+          TOOLSHOP_IMAGE_TAG: "2.5"
+          TOOLSHOP_WEB_TAG: latest
+          DISABLE_LOGGING: "true"
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          PLAYWRIGHT_VERSION="$(python -c "import importlib.metadata; print(importlib.metadata.version('playwright'))")"
+          echo "PLAYWRIGHT_VERSION=${PLAYWRIGHT_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Cache Playwright Chromium binary
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ env.PLAYWRIGHT_VERSION }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-chromium-
+
+      - name: Install Playwright Chromium and OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: python -m playwright install-deps chromium
+
+      - name: Initialize and seed Toolshop BUGGY database
+        if: ${{ env.BUGGY_TARGET == 'docker' }}
+        run: |
+          echo "Waiting for MariaDB readiness..."
+          for i in $(seq 1 30); do
+            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T mariadb \
+              sh -c 'mysqladmin ping -h localhost -u root -p"$MYSQL_ROOT_PASSWORD" --silent' 2>/dev/null; then
+              echo "MariaDB is ready."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "MariaDB failed to become ready within timeout."
+              exit 1
+            fi
+            sleep 2
+          done
+
+          echo "Running Laravel migrations and seeders..."
+          for i in $(seq 1 10); do
+            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T laravel-api \
+              php artisan migrate:fresh --seed --force; then
+              echo "Database migration and seed completed."
+              break
+            fi
+            if [ "$i" -eq 10 ]; then
+              echo "Laravel migration/seed failed after retries."
+              exit 1
+            fi
+            sleep 2
+          done
+
+      - name: Wait for Toolshop BUGGY Docker API and UI readiness
+        if: ${{ env.BUGGY_TARGET == 'docker' }}
+        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --timeout 240 --interval 2
+
+      - name: Wait for Toolshop BUGGY public API and UI readiness
+        if: ${{ env.BUGGY_TARGET == 'public' }}
+        run: python -m utils.wait_for_app --base-url https://with-bugs.practicesoftwaretesting.com --api-url https://api-with-bugs.practicesoftwaretesting.com --timeout 60 --interval 5
+
+      - name: Run regression suite on BUGGY (chromium, no reruns)
+        run: |
+          mkdir -p "reports/ci/buggy-chromium/artifacts"
+          if [ "$BUGGY_TARGET" = "public" ]; then
+            export TEST_ENV="buggy"
+            export BASE_URL="https://with-bugs.practicesoftwaretesting.com"
+            export API_URL="https://api-with-bugs.practicesoftwaretesting.com"
+          else
+            export TEST_ENV="buggy"
+            export BASE_URL="http://localhost:4200"
+            export API_URL="http://localhost:8091"
+          fi
+          export ROUTE_PREFIX="/#"
+          python -m pytest \
+            --env=buggy \
+            --browser chromium \
+            -n 2 \
+            --html="reports/ci/buggy-chromium/report.html" \
+            --self-contained-html \
+            --output="reports/ci/buggy-chromium/artifacts" \
+            -v
+
+      - name: Capture Toolshop BUGGY container diagnostics on failure
+        if: ${{ failure() && env.BUGGY_TARGET == 'docker' }}
+        run: |
+          mkdir -p "reports/ci/buggy-chromium"
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop ps > "reports/ci/buggy-chromium/docker-ps.txt" || true
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop logs --no-color --tail=200 > "reports/ci/buggy-chromium/docker-compose.log" || true
+
+      - name: Sanitize and verify BUGGY CI artifacts
+        id: sanitize
+        if: always()
+        run: |
+          if [ -d "reports/ci/buggy-chromium" ]; then
+            python -m utils.sanitize_artifacts "reports/ci/buggy-chromium" --strict
+          fi
+
+      - name: Upload sanitized BUGGY report and artifacts
+        if: ${{ !cancelled() && steps.sanitize.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolshop-buggy-chromium-artifacts
+          path: reports/ci/buggy-chromium
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Report BUGGY sanitizer failure diagnostics
+        if: ${{ !cancelled() && steps.sanitize.outcome != 'success' }}
+        run: |
+          echo "::error::Artifact sanitization failed for buggy-chromium; artifacts were withheld from upload."
+          {
+            echo "### Artifact Upload Withheld (BUGGY chromium)"
+            echo "Sanitizer strict check detected unredacted sensitive data or corrupt ZIP. See sanitizer logs above."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tear down Toolshop containers and volumes
+        if: ${{ always() && env.BUGGY_TARGET == 'docker' }}
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop down -v --remove-orphans
