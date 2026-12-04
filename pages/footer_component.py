@@ -5,6 +5,7 @@ class FooterComponent:
     """Component object encapsulating Toolshop footer links."""
 
     GITHUB_LINK = 'footer-learn-github'
+    GITHUB_LINK_FALLBACK = 'a[href^="https://github.com/testsmith-io/practice-software-testing"]'
     COURSES_LINK = 'footer-learn-courses'
     SPECTOR_LINK = 'footer-learn-spector'
 
@@ -12,7 +13,9 @@ class FooterComponent:
         self.page = page
 
     def github_link(self) -> Locator:
-        return self.page.get_by_test_id(self.GITHUB_LINK)
+        return self.page.get_by_test_id(self.GITHUB_LINK).or_(
+            self.page.locator(self.GITHUB_LINK_FALLBACK)
+        )
 
     def courses_link(self) -> Locator:
         return self.page.get_by_test_id(self.COURSES_LINK)

@@ -37,10 +37,9 @@ def build_user_payload(test_env: str, *, overrides: dict[str, Any] | None = None
 
     address = {
         'street': 'Test Street',
-        'house_number': '12',
         'city': 'Amsterdam',
         'state': 'North Holland',
-        'country': 'Netherlands',
+        'country': 'Netherlands' if normalized_env == 'buggy' else 'NL',
         'postal_code': '1012AB',
     }
     payload: dict[str, Any] = {
@@ -53,7 +52,7 @@ def build_user_payload(test_env: str, *, overrides: dict[str, Any] | None = None
     }
     if normalized_env == 'buggy':
         payload.update({
-            'address': f"{address['street']} {address['house_number']}",
+            'address': f"{address['street']} 12",
             'city': address['city'],
             'state': address['state'],
             'country': address['country'],

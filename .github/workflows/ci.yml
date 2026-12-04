@@ -42,12 +42,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Start local Toolshop containers (PROD)
+        id: docker_start
         env:
           TOOLSHOP_SPRINT: sprint5
           TOOLSHOP_IMAGE_TAG: "2.5"
-          TOOLSHOP_WEB_TAG: latest
+          NGINX_IMAGE_TAG: "1.27.5-alpine"
           DISABLE_LOGGING: "true"
-        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d --wait
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -80,22 +81,15 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: python -m playwright install-deps "${{ matrix.browser }}"
 
-      - name: Initialize and seed Toolshop database
+      - name: Verify container states and Nginx config (PROD)
+        id: verify_containers
         run: |
-          echo "Waiting for MariaDB readiness..."
-          for i in $(seq 1 30); do
-            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T mariadb \
-              sh -c 'mysqladmin ping -h localhost -u root -p"$MYSQL_ROOT_PASSWORD" --silent' 2>/dev/null; then
-              echo "MariaDB is ready."
-              break
-            fi
-            if [ "$i" -eq 30 ]; then
-              echo "MariaDB failed to become ready within timeout."
-              exit 1
-            fi
-            sleep 2
-          done
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop ps
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T web nginx -t
 
+      - name: Initialize and seed Toolshop database
+        id: db_init
+        run: |
           echo "Running Laravel migrations and seeders..."
           for i in $(seq 1 10); do
             if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T laravel-api \
@@ -111,9 +105,11 @@ jobs:
           done
 
       - name: Wait for Toolshop API and UI readiness
-        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --timeout 240 --interval 2
+        id: readiness
+        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2
 
       - name: Run full pytest suite on PROD (${{ matrix.browser }})
+        id: pytest_run
         env:
           TEST_ENV: prod
           BASE_URL: http://localhost:4200
@@ -130,6 +126,18 @@ jobs:
             --self-contained-html \
             --output="reports/ci/prod-${{ matrix.browser }}/artifacts" \
             -v
+
+      - name: Classify failure phase in summary (PROD)
+        if: failure()
+        run: |
+          {
+            echo "### PROD (${{ matrix.browser }}) Failure Classification"
+            if [ "${{ steps.pytest_run.outcome }}" != "failure" ] && [ "${{ steps.pytest_run.outcome }}" != "success" ]; then
+              echo "- **Category:** INFRASTRUCTURE FAILURE (pytest did not execute; check Docker Compose, Nginx, DB, or readiness step)."
+            else
+              echo "- **Category:** TEST FAILURE (pytest ran; inspect report.html and sanitized artifacts)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Capture Toolshop container diagnostics on failure
         if: failure()
@@ -180,13 +188,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Start local Toolshop containers (BUGGY Docker)
+        id: docker_start
         if: ${{ env.BUGGY_TARGET == 'docker' }}
         env:
           TOOLSHOP_SPRINT: sprint5-with-bugs
           TOOLSHOP_IMAGE_TAG: "2.5"
-          TOOLSHOP_WEB_TAG: latest
+          NGINX_IMAGE_TAG: "1.27.5-alpine"
           DISABLE_LOGGING: "true"
-        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d
+        run: docker compose -f toolshop/docker-compose.yml --project-name toolshop up -d --wait
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -219,23 +228,17 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: python -m playwright install-deps chromium
 
-      - name: Initialize and seed Toolshop BUGGY database
+      - name: Verify container states and Nginx config (BUGGY Docker)
+        id: verify_containers
         if: ${{ env.BUGGY_TARGET == 'docker' }}
         run: |
-          echo "Waiting for MariaDB readiness..."
-          for i in $(seq 1 30); do
-            if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T mariadb \
-              sh -c 'mysqladmin ping -h localhost -u root -p"$MYSQL_ROOT_PASSWORD" --silent' 2>/dev/null; then
-              echo "MariaDB is ready."
-              break
-            fi
-            if [ "$i" -eq 30 ]; then
-              echo "MariaDB failed to become ready within timeout."
-              exit 1
-            fi
-            sleep 2
-          done
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop ps
+          docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T web nginx -t
 
+      - name: Initialize and seed Toolshop BUGGY database
+        id: db_init
+        if: ${{ env.BUGGY_TARGET == 'docker' }}
+        run: |
           echo "Running Laravel migrations and seeders..."
           for i in $(seq 1 10); do
             if docker compose -f toolshop/docker-compose.yml --project-name toolshop exec -T laravel-api \
@@ -251,14 +254,17 @@ jobs:
           done
 
       - name: Wait for Toolshop BUGGY Docker API and UI readiness
+        id: readiness_docker
         if: ${{ env.BUGGY_TARGET == 'docker' }}
-        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --timeout 240 --interval 2
+        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2
 
       - name: Wait for Toolshop BUGGY public API and UI readiness
+        id: readiness_public
         if: ${{ env.BUGGY_TARGET == 'public' }}
         run: python -m utils.wait_for_app --base-url https://with-bugs.practicesoftwaretesting.com --api-url https://api-with-bugs.practicesoftwaretesting.com --timeout 60 --interval 5
 
       - name: Run regression suite on BUGGY (chromium, no reruns)
+        id: pytest_run
         run: |
           mkdir -p "reports/ci/buggy-chromium/artifacts"
           if [ "$BUGGY_TARGET" = "public" ]; then
@@ -279,6 +285,18 @@ jobs:
             --self-contained-html \
             --output="reports/ci/buggy-chromium/artifacts" \
             -v
+
+      - name: Classify failure phase in summary (BUGGY)
+        if: failure()
+        run: |
+          {
+            echo "### BUGGY Regression (${{ env.BUGGY_TARGET }}) Failure Classification"
+            if [ "${{ steps.pytest_run.outcome }}" != "failure" ] && [ "${{ steps.pytest_run.outcome }}" != "success" ]; then
+              echo "- **Category:** INFRASTRUCTURE FAILURE (pytest did not execute; check Docker Compose, Nginx, DB, or target readiness)."
+            else
+              echo "- **Category:** EXPECTED DEFECT / TEST REGRESSION (pytest ran on BUGGY target; inspect report.html and sanitized artifacts)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Capture Toolshop BUGGY container diagnostics on failure
         if: ${{ failure() && env.BUGGY_TARGET == 'docker' }}

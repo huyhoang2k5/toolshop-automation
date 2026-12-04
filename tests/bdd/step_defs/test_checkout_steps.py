@@ -178,12 +178,13 @@ def when_customer_provides_billing_address(page, app_config, checkout_context):
     if checkout.house_number_input().count() > 0:
         expect(checkout.postal_code_input()).not_to_have_value('')
 
-    checkout.fill_address(**address)
+    applied_address = checkout.fill_address(**address)
 
     expect(checkout.country_field()).not_to_have_value('')
-    expect(checkout.postal_code_input()).to_have_value(address['postal_code'])
-    expect(checkout.city_input()).to_have_value(address['city'])
-    expect(checkout.state_input()).to_have_value(address['state'])
+    expect(checkout.postal_code_input()).to_have_value(applied_address['postal_code'])
+    expect(checkout.street_input()).to_have_value(applied_address['street'])
+    expect(checkout.city_input()).to_have_value(applied_address['city'])
+    expect(checkout.state_input()).to_have_value(applied_address['state'])
     expect(checkout.proceed_address_button()).to_be_enabled()
     checkout.proceed_from_address()
 
