@@ -103,45 +103,65 @@ class CheckoutPage(BasePage):
         if tag_name == 'select':
             house_field = self.house_number_input()
             if house_number and house_field.count() > 0:
-                if house_field.input_value().strip():
-                    house_field.fill('')
-                country.select_option(country_code)
                 if self.postal_code_input().input_value().strip() != postal_code:
                     self.postal_code_input().fill(postal_code)
-                with self.page.expect_response(
+
+                lookup_data: dict = {}
+                needs_house_fill = house_field.input_value().strip() != house_number
+                needs_country_select = country.input_value().strip() != country_code
+                lookup_predicate = (
                     lambda response: '/postcode-lookup' in response.url
                     and f'country={country_code}' in response.url
                     and f'postcode={postal_code}' in response.url
                     and f'house_number={house_number}' in response.url
-                ) as lookup_response_info:
-                    house_field.fill(house_number)
+                )
+
+                if needs_country_select and not needs_house_fill:
+                    with self.page.expect_response(lookup_predicate) as lookup_response_info:
+                        country.select_option(country_code)
+                    lookup_resp = lookup_response_info.value
+                elif needs_house_fill:
+                    if needs_country_select:
+                        country.select_option(country_code)
+                    with self.page.expect_response(lookup_predicate) as lookup_response_info:
+                        house_field.fill(house_number)
+                    lookup_resp = lookup_response_info.value
+                else:
+                    lookup_resp = None
+
+                if lookup_resp is not None:
+                    try:
+                        parsed = lookup_resp.json() if lookup_resp.ok else {}
+                        if isinstance(parsed, dict):
+                            lookup_data = parsed
+                    except Exception:
+                        lookup_data = {}
+
                 loading = self.postcode_lookup_loading()
                 if loading.count() > 0:
                     loading.wait_for(state='hidden')
-                lookup_resp = lookup_response_info.value
-                try:
-                    lookup_data = lookup_resp.json() if lookup_resp.ok else {}
-                except Exception:
-                    lookup_data = {}
-                if not isinstance(lookup_data, dict):
-                    lookup_data = {}
 
-                # Wait for Angular's lookup patchValue to populate non-empty fields; only
-                # fall back to test-data defaults when lookup left a field empty.
+                # Wait/reconcile with server-resolved fields; only fill defaults if left empty.
                 lookup_street = str(lookup_data.get('street') or '').strip()
                 lookup_city = str(lookup_data.get('city') or '').strip()
                 lookup_state = str(lookup_data.get('state') or '').strip()
-                if not lookup_street:
+                current_street = lookup_street or self.street_input().input_value().strip()
+                current_city = lookup_city or self.city_input().input_value().strip()
+                current_state = lookup_state or self.state_input().input_value().strip()
+                if not current_street:
                     self.street_input().fill(street)
-                if not lookup_city:
+                    current_street = street
+                if not current_city:
                     self.city_input().fill(city)
-                if not lookup_state:
+                    current_city = city
+                if not current_state:
                     self.state_input().fill(state)
+                    current_state = state
                 return {
                     'postal_code': postal_code,
-                    'street': lookup_street or street,
-                    'city': lookup_city or city,
-                    'state': lookup_state or state,
+                    'street': current_street,
+                    'city': current_city,
+                    'state': current_state,
                 }
 
             country.select_option(country_code)
