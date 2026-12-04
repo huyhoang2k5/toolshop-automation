@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       buggy_target:
-        description: "BUGGY environment target ('docker' = local sprint5-with-bugs:2.5, 'public' = with-bugs.practicesoftwaretesting.com)"
+        description: "BUGGY environment target ('public' = with-bugs.practicesoftwaretesting.com, 'docker' = local sprint5-with-bugs:2.5 fallback)"
         required: false
-        default: docker
+        default: public
         type: choice
         options:
-          - docker
           - public
+          - docker
 
 permissions:
   contents: read
@@ -106,7 +106,10 @@ jobs:
 
       - name: Wait for Toolshop API and UI readiness
         id: readiness
-        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2
+        run: |
+          mkdir -p "reports/ci/prod-${{ matrix.browser }}"
+          set -o pipefail
+          python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2 2>&1 | tee "reports/ci/prod-${{ matrix.browser }}/readiness.log"
 
       - name: Run full pytest suite on PROD (${{ matrix.browser }})
         id: pytest_run
@@ -117,6 +120,7 @@ jobs:
           ROUTE_PREFIX: ""
         run: |
           mkdir -p "reports/ci/prod-${{ matrix.browser }}/artifacts"
+          set -o pipefail
           python -m pytest \
             --env=prod \
             --browser "${{ matrix.browser }}" \
@@ -125,19 +129,21 @@ jobs:
             --html="reports/ci/prod-${{ matrix.browser }}/report.html" \
             --self-contained-html \
             --output="reports/ci/prod-${{ matrix.browser }}/artifacts" \
-            -v
+            -v 2>&1 | tee "reports/ci/prod-${{ matrix.browser }}/pytest.log"
 
       - name: Classify failure phase in summary (PROD)
         if: failure()
         run: |
-          {
-            echo "### PROD (${{ matrix.browser }}) Failure Classification"
-            if [ "${{ steps.pytest_run.outcome }}" != "failure" ] && [ "${{ steps.pytest_run.outcome }}" != "success" ]; then
-              echo "- **Category:** INFRASTRUCTURE FAILURE (pytest did not execute; check Docker Compose, Nginx, DB, or readiness step)."
-            else
-              echo "- **Category:** TEST FAILURE (pytest ran; inspect report.html and sanitized artifacts)."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "reports/ci/prod-${{ matrix.browser }}"
+          python -m utils.ci_diagnostics \
+            --title "PROD (${{ matrix.browser }}) Failure Classification" \
+            --target-env prod \
+            --pytest-outcome "${{ steps.pytest_run.outcome }}" \
+            --readiness-log "reports/ci/prod-${{ matrix.browser }}/readiness.log" \
+            --pytest-log "reports/ci/prod-${{ matrix.browser }}/pytest.log" \
+            --artifact-dir "reports/ci/prod-${{ matrix.browser }}/artifacts" \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --output-file "reports/ci/prod-${{ matrix.browser }}/classification.txt"
 
       - name: Capture Toolshop container diagnostics on failure
         if: failure()
@@ -182,7 +188,7 @@ jobs:
     timeout-minutes: 25
     continue-on-error: true
     env:
-      BUGGY_TARGET: ${{ inputs.buggy_target || 'docker' }}
+      BUGGY_TARGET: ${{ inputs.buggy_target || 'public' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -256,47 +262,64 @@ jobs:
       - name: Wait for Toolshop BUGGY Docker API and UI readiness
         id: readiness_docker
         if: ${{ env.BUGGY_TARGET == 'docker' }}
-        run: python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2
+        run: |
+          mkdir -p "reports/ci/buggy-chromium"
+          set -o pipefail
+          python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091 --compose-file toolshop/docker-compose.yml --project-name toolshop --timeout 240 --interval 2 2>&1 | tee "reports/ci/buggy-chromium/readiness.log"
 
       - name: Wait for Toolshop BUGGY public API and UI readiness
         id: readiness_public
         if: ${{ env.BUGGY_TARGET == 'public' }}
-        run: python -m utils.wait_for_app --base-url https://with-bugs.practicesoftwaretesting.com --api-url https://api-with-bugs.practicesoftwaretesting.com --timeout 60 --interval 5
+        run: |
+          mkdir -p "reports/ci/buggy-chromium"
+          set -o pipefail
+          python -m utils.wait_for_app --base-url https://with-bugs.practicesoftwaretesting.com --api-url https://api-with-bugs.practicesoftwaretesting.com --timeout 60 --interval 5 2>&1 | tee "reports/ci/buggy-chromium/readiness.log"
 
       - name: Run regression suite on BUGGY (chromium, no reruns)
         id: pytest_run
         run: |
           mkdir -p "reports/ci/buggy-chromium/artifacts"
+          export TEST_ENV="buggy"
+          export ROUTE_PREFIX="/#"
+          set -o pipefail
           if [ "$BUGGY_TARGET" = "public" ]; then
-            export TEST_ENV="buggy"
             export BASE_URL="https://with-bugs.practicesoftwaretesting.com"
             export API_URL="https://api-with-bugs.practicesoftwaretesting.com"
+            python -m pytest \
+              --env=buggy \
+              --browser chromium \
+              --html="reports/ci/buggy-chromium/report.html" \
+              --self-contained-html \
+              --output="reports/ci/buggy-chromium/artifacts" \
+              -v 2>&1 | tee "reports/ci/buggy-chromium/pytest.log"
           else
-            export TEST_ENV="buggy"
             export BASE_URL="http://localhost:4200"
             export API_URL="http://localhost:8091"
+            python -m pytest \
+              --env=buggy \
+              --browser chromium \
+              -n 2 \
+              --html="reports/ci/buggy-chromium/report.html" \
+              --self-contained-html \
+              --output="reports/ci/buggy-chromium/artifacts" \
+              -v 2>&1 | tee "reports/ci/buggy-chromium/pytest.log"
           fi
-          export ROUTE_PREFIX="/#"
-          python -m pytest \
-            --env=buggy \
-            --browser chromium \
-            -n 2 \
-            --html="reports/ci/buggy-chromium/report.html" \
-            --self-contained-html \
-            --output="reports/ci/buggy-chromium/artifacts" \
-            -v
 
-      - name: Classify failure phase in summary (BUGGY)
-        if: failure()
+      - name: Classify execution outcome in summary (BUGGY)
+        id: classify_buggy
+        if: ${{ !cancelled() }}
         run: |
-          {
-            echo "### BUGGY Regression (${{ env.BUGGY_TARGET }}) Failure Classification"
-            if [ "${{ steps.pytest_run.outcome }}" != "failure" ] && [ "${{ steps.pytest_run.outcome }}" != "success" ]; then
-              echo "- **Category:** INFRASTRUCTURE FAILURE (pytest did not execute; check Docker Compose, Nginx, DB, or target readiness)."
-            else
-              echo "- **Category:** EXPECTED DEFECT / TEST REGRESSION (pytest ran on BUGGY target; inspect report.html and sanitized artifacts)."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "reports/ci/buggy-chromium"
+          python -m utils.ci_diagnostics \
+            --title "BUGGY Regression (${{ env.BUGGY_TARGET }}) Outcome Classification" \
+            --target-env buggy \
+            --buggy-target "${{ env.BUGGY_TARGET }}" \
+            --pytest-outcome "${{ steps.pytest_run.outcome }}" \
+            --readiness-log "reports/ci/buggy-chromium/readiness.log" \
+            --pytest-log "reports/ci/buggy-chromium/pytest.log" \
+            --artifact-dir "reports/ci/buggy-chromium/artifacts" \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --output-file "reports/ci/buggy-chromium/classification.txt"
 
       - name: Capture Toolshop BUGGY container diagnostics on failure
         if: ${{ failure() && env.BUGGY_TARGET == 'docker' }}
