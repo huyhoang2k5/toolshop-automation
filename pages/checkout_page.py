@@ -16,6 +16,7 @@ class CheckoutPage(BasePage):
     POSTAL_CODE = 'postal_code'
     POSTCODE_ALT = 'postcode'
     HOUSE_NUMBER = 'house_number'
+    POSTCODE_LOOKUP_LOADING = 'postcode-lookup-loading'
     STREET = 'street'
     ADDRESS_ALT = 'address'
     CITY = 'city'
@@ -66,6 +67,9 @@ class CheckoutPage(BasePage):
     def house_number_input(self) -> Locator:
         return self.page.get_by_test_id(self.HOUSE_NUMBER)
 
+    def postcode_lookup_loading(self) -> Locator:
+        return self.page.get_by_test_id(self.POSTCODE_LOOKUP_LOADING)
+
     def street_input(self) -> Locator:
         return self.page.get_by_test_id(self.STREET).or_(
             self.page.get_by_test_id(self.ADDRESS_ALT)
@@ -90,7 +94,8 @@ class CheckoutPage(BasePage):
         country_name: str,
         postal_code: str,
         house_number: str = '',
-    ) -> None:
+    ) -> dict[str, str]:
+        """Populate checkout billing address fields, reconciling server postcode auto-fill when active."""
         country = self.country_field()
         country.wait_for(state='visible')
         tag_name = country.evaluate('el => el.tagName.toLowerCase()')
@@ -98,24 +103,64 @@ class CheckoutPage(BasePage):
         if tag_name == 'select':
             house_field = self.house_number_input()
             if house_number and house_field.count() > 0:
+                if house_field.input_value().strip():
+                    house_field.fill('')
+                country.select_option(country_code)
+                if self.postal_code_input().input_value().strip() != postal_code:
+                    self.postal_code_input().fill(postal_code)
                 with self.page.expect_response(
                     lambda response: '/postcode-lookup' in response.url
                     and f'country={country_code}' in response.url
-                ):
-                    country.select_option(country_code)
-                    self.postal_code_input().fill(postal_code)
+                    and f'postcode={postal_code}' in response.url
+                    and f'house_number={house_number}' in response.url
+                ) as lookup_response_info:
                     house_field.fill(house_number)
-            else:
-                country.select_option(country_code)
-                self.postal_code_input().fill(postal_code)
+                loading = self.postcode_lookup_loading()
+                if loading.count() > 0:
+                    loading.wait_for(state='hidden')
+                lookup_resp = lookup_response_info.value
+                try:
+                    lookup_data = lookup_resp.json() if lookup_resp.ok else {}
+                except Exception:
+                    lookup_data = {}
+                if not isinstance(lookup_data, dict):
+                    lookup_data = {}
+
+                # Wait for Angular's lookup patchValue to populate non-empty fields; only
+                # fall back to test-data defaults when lookup left a field empty.
+                lookup_street = str(lookup_data.get('street') or '').strip()
+                lookup_city = str(lookup_data.get('city') or '').strip()
+                lookup_state = str(lookup_data.get('state') or '').strip()
+                if not lookup_street:
+                    self.street_input().fill(street)
+                if not lookup_city:
+                    self.city_input().fill(city)
+                if not lookup_state:
+                    self.state_input().fill(state)
+                return {
+                    'postal_code': postal_code,
+                    'street': lookup_street or street,
+                    'city': lookup_city or city,
+                    'state': lookup_state or state,
+                }
+
+            country.select_option(country_code)
+            self.postal_code_input().fill(postal_code)
+            resolved_street = street
         else:
             country.fill(country_name)
             self.postal_code_input().fill(postal_code)
-            street = f'{street} {house_number}'.strip() if house_number else street
+            resolved_street = f'{street} {house_number}'.strip() if house_number else street
 
-        self.street_input().fill(street)
+        self.street_input().fill(resolved_street)
         self.city_input().fill(city)
         self.state_input().fill(state)
+        return {
+            'postal_code': postal_code,
+            'street': resolved_street,
+            'city': city,
+            'state': state,
+        }
 
     def proceed_from_address(self) -> None:
         self.proceed_address_button().click()
