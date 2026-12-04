@@ -1,8 +1,14 @@
 # BÁO CÁO LỖI TOOLSHOP AUTOMATION TESTING
 
 Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hiện khi chạy cùng một bộ kiểm thử tự động trên hai môi trường:
-- **PROD:** `https://practicesoftwaretesting.com` / `https://api.practicesoftwaretesting.com` (41/41 PASS ở Stage 8 Chromium)
-- **BUGGY:** `https://with-bugs.practicesoftwaretesting.com` / `https://api-with-bugs.practicesoftwaretesting.com` (30 PASSED, 11 FAILED, 0 ERROR ở Stage 8 Chromium)
+Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hiện khi chạy cùng một bộ kiểm thử tự động (41 lượt thực thi) trên hai môi trường:
+- **PROD (`practicesoftwaretesting.com` & Docker `sprint5:2.5`):**
+  - Cục bộ PROD Public Chromium (Stage 9B.5): **41/41 PASS**.
+  - GitHub Actions Run #5 & Run #8 (Docker `sprint5:2.5` trên Chromium, Firefox, WebKit): **41/41 PASS trên cả 3 trình duyệt**.
+- **BUGGY (`with-bugs.practicesoftwaretesting.com` & Docker `sprint5-with-bugs:2.5`):**
+  - Cục bộ BUGGY Public Chromium (Stage 9B.5 Run 2): **30 PASSED, 11 FAILED, 0 ERROR** (tái hiện đủ **7/7 lỗi độc lập**).
+  - GitHub Actions Run #5 & Run #8 (`buggy_target=docker`, Chromium): **30 PASSED, 11 FAILED, 0 ERROR** (phân loại `EXPECTED PRODUCT DEFECT` cho **7/7 lỗi độc lập**).
+  - GitHub Actions Run #6 & Run #7 (`BUGGY_TARGET=public` mặc định): 14 API test thực thi đầy đủ (`11 PASSED`, `3 FAILED` tái hiện `BUG-001` và `BUG-007`), còn 27 lượt UI/BDD (`24 FAILED`, `3 setup ERROR`) bị Cloudflare Turnstile chặn trên runner IP và được phân loại thành `INFRASTRUCTURE FAILURE` (không tính là lỗi sản phẩm).
 
 ---
 
@@ -47,7 +53,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Bằng chứng công khai: ![Bằng chứng BUG-001](screenshots/BUG-001/api-registration-failed.png)
   - Chi tiết JSON đã làm sạch: lưu tham khảo cục bộ tại `reports/evidence/stage3-buggy/sanitized-api-evidence.json` (gitignored); raw trace lưu cục bộ tại `reports/validation/stage8/buggy-chromium/artifacts/tests-api-test-registration-py-test-registration-valid-data-account-created/trace.zip` (không đưa lên Git vì chứa dữ liệu nhạy cảm thô).
 - **Severity và lý do phân loại:** **Nghiêm trọng (Critical)** – Vi phạm bảo mật nghiêm trọng (lộ thông tin định danh/hash mật khẩu qua API phản hồi), làm gia tăng rủi ro bẻ khóa offline hoặc lộ thông tin tài khoản.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện 100% qua mọi đợt chạy BUGGY đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện 100% qua mọi đợt chạy BUGGY cục bộ đến Stage 8, BUGGY Public cục bộ (Stage 9B.5), BUGGY Docker CI (Run #5, Run #8) và cả lớp API trên BUGGY Public CI (Run #6, Run #7).
 
 ---
 
@@ -74,7 +80,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Bằng chứng công khai: ![Bằng chứng BUG-002](screenshots/BUG-002/quantity-increase-failed.png)
   - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-product-py-test-product-quantity-increase-decrease-value-updated-chromium/trace-2.zip`
 - **Severity và lý do phân loại:** **Trung bình (Medium)** – Làm hỏng nút thao tác chuẩn của người dùng khi chọn số lượng mua, tuy nhiên người dùng vẫn có thể nhập số trực tiếp vào ô input nên còn workaround.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8).
 
 ---
 
@@ -104,9 +110,10 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
 - **Screenshot hoặc trace:**
   - Thêm mới SL 1: ![Bằng chứng BUG-003 thêm giỏ](screenshots/BUG-003/line-price-zero.png)
   - Cập nhật SL 2: ![Bằng chứng BUG-003 cập nhật SL](screenshots/BUG-003/cart-quantity-update-line-zero.png)
-  - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-cart-py-test-cart-add-product-correct-item-displayed-chromium/trace-2.zip`
+  - Trace Viewer trên bản trace đã sanitize từ GitHub Actions Run #8 (`buggy_target=docker`): ![Playwright Trace Viewer BUG-003 trên BUGGY Docker Run #8](screenshots/ci/trace-viewer-bug003-docker.png)
+  - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-cart-py-test-cart-add-product-correct-item-displayed-chromium/trace-2.zip` và `reports/evidence/stage9b6/main-dispatch-docker/buggy-chromium/artifacts/tests-ui-test-cart-py-test-cart-add-product-correct-item-displayed-chromium/trace-2.zip`
 - **Severity và lý do phân loại:** **Cao (High)** – Hiển thị sai giá trị tiền tệ trên giao diện thanh toán cốt lõi, gây mất tin cậy về tổng chi phí đơn hàng và làm sai lệch nghiệm thu E2E.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8) trên cả 4 lượt test (`TC-23`, `TC-24`, `TC-15`, `TC-16`).
 
 ---
 
@@ -133,7 +140,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Bằng chứng công khai: ![Bằng chứng BUG-004](screenshots/BUG-004/remove-product-failed.png)
   - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-cart-py-test-cart-remove-product-clears-cart-chromium/trace-2.zip`
 - **Severity và lý do phân loại:** **Cao (High)** – Người dùng không thể loại bỏ sản phẩm đã chọn nhầm trước khi thanh toán.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8).
 
 ---
 
@@ -159,7 +166,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Bằng chứng công khai: ![Bằng chứng BUG-005](screenshots/BUG-005/profile-first-name-swapped.png)
   - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-account-py-test-account-profile-displays-registered-user-details-chromium/trace.zip`
 - **Severity và lý do phân loại:** **Cao (High)** – Hiển thị sai lệch dữ liệu họ tên người dùng trong trang quản lý tài khoản và có thể làm sai lệch dữ liệu khi người dùng bấm cập nhật hồ sơ.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8).
 
 ---
 
@@ -186,7 +193,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Bằng chứng công khai: ![Bằng chứng BUG-006](screenshots/BUG-006/contact-subject-required.png)
   - Trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-ui-test-contact-py-test-contact-form-valid-submission-with-empty-attachment-succeeds-chromium/trace.zip`
 - **Severity và lý do phân loại:** **Cao (High)** – Chặn hoàn toàn luồng gửi yêu cầu hỗ trợ của khách hàng ngay cả khi điền đúng toàn bộ trường bắt buộc.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8).
 
 ---
 
@@ -217,7 +224,7 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
   - Tóm tắt JSON đã làm sạch: [api-profile-update-evidence.json](screenshots/BUG-007/api-profile-update-evidence.json)
   - Raw trace cục bộ (gitignored): `reports/validation/stage8/buggy-chromium/artifacts/tests-api-test-auth-py-test-profile-update-first-name-persists-changes/trace-1..3.zip`
 - **Severity và lý do phân loại:** **Cao (High)** – Trả về trạng thái thành công giả (`200 {"success": true}`) dù thay đổi dữ liệu không được lưu xuống hệ thống, gây mất dữ liệu cập nhật của người dùng.
-- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định đến Stage 8.
+- **Trạng thái tái hiện:** Đã xác minh và tái hiện ổn định qua BUGGY Public cục bộ (Stage 8, Stage 9B.5) và BUGGY Docker CI (Run #5, Run #8) ở API `PUT /users/{id}` -> `GET /users/me` cũng như lớp API trên BUGGY Public CI (Run #6, Run #7).
 
 ---
 
@@ -225,4 +232,15 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
 
 1. **Lỗi lộ `password` trên `GET /users/me` (`TC-03`):** Chung nguyên nhân/dòng lỗi làm lộ trường nhạy cảm trong serialize user với `BUG-001`, không tách thành lỗi độc lập thứ 8.
 2. **Thất bại tại giỏ hàng trong 2 kịch bản BDD Checkout (`TC-15`, `TC-16`):** Đều dừng ở assertion kiểm tra `[data-test="line-price"]` hiển thị `$00.00`, trùng hoàn toàn với `BUG-003`.
-3. **Lỗi kết nối/hạ tầng tạm thời:** Các lỗi từng gặp hoặc có thể gặp do mạng hoặc sandbox như `ECONNRESET`, Cloudflare challenge trên public server, hoặc lỗi TLS proxy trên Firefox/WebKit cục bộ không được tính là lỗi nghiệp vụ của Toolshop.
+3. **Lỗi hạ tầng Cloudflare Turnstile trên GitHub Actions BUGGY Public (Run #6 và Run #7):**
+   - Trong [Run #6](https://github.com/huyhoang2k5/toolshop-automation/actions/runs/47272272934) (`47272272934`) và [Run #7](https://github.com/huyhoang2k5/toolshop-automation/actions/runs/47274262148) (`47274262148`), job `BUGGY Regression (chromium)` chạy với `BUGGY_TARGET=public` ghi nhận **`27 failed, 11 passed, 3 errors`**:
+     - **14/14 API tests** (`https://api-with-bugs.practicesoftwaretesting.com`) chạy bình thường không bị chặn (`11 PASSED`, `3 FAILED` tái hiện đúng `BUG-001` và `BUG-007`).
+     - **27/27 UI & BDD tests** (`24 FAILED` + `3 setup ERROR` timeout chờ `get_by_test_id("email")` trong `tests/ui/test_account.py` và `tests/ui/test_auth.py`) bị chặn khi trình duyệt trên runner GitHub Actions tải `https://with-bugs.practicesoftwaretesting.com/` do Cloudflare trả về trang **"Performing security verification / Verify you are human"** (`HTTP 403`, header `cf-mitigated=challenge`).
+   - Công cụ `utils.ci_diagnostics` phân loại chính xác các lượt này là **`INFRASTRUCTURE FAILURE`** (`BUGGY PUBLIC CI BLOCKED BY INFRASTRUCTURE`) chứ **không** gán nhầm thành lỗi nghiệp vụ mới.
+   - Bằng chứng chụp từ artifact thực tế của Run #7 và tóm tắt Run #7:
+     - ![Cloudflare Turnstile trên BUGGY Public Run #7](screenshots/ci/run7-cloudflare-turnstile.png)
+     - ![Phân loại hạ tầng Run #7 trên GitHub Actions](screenshots/ci/run7-public-cloudflare-summary.png)
+4. **Đối chứng ổn định trên môi trường BUGGY Docker (Run #5 và Run #8) & BUGGY Public cục bộ (Stage 9B.5 Run 2):**
+   - Khi không bị Cloudflare Turnstile trên Azure IP chặn: cả chạy **cục bộ BUGGY Public** (Stage 9B.5 Run 2: `155.94s`) và **GitHub Actions `workflow_dispatch` (`buggy_target=docker`, Run #5: `46.27s`, Run #8: `46.87s`)** đều cho kết quả đồng nhất **`30 passed, 11 failed, 0 error`**, khớp đúng **7 lỗi nghiệp vụ `BUG-001`..`BUG-007`**.
+   - ![Báo cáo HTML BUGGY Docker Run #8 với 11 Failed, 30 Passed](screenshots/ci/run8-buggy-docker-report.png)
+5. **Các sự cố mạng/hạ tầng tạm thời khác:** Lỗi `HTTP 522` Cloudflare origin timeout trên `with-bugs.practicesoftwaretesting.com` từng ghi nhận ở Run 1 cục bộ Stage 9B.5 (`13 failed, 28 passed`), `ECONNRESET`, hoặc lỗi TLS proxy trên Firefox/WebKit tại máy cục bộ đều là sự cố hạ tầng, không tính là lỗi nghiệp vụ Toolshop.
