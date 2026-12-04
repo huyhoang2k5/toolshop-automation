@@ -41,18 +41,34 @@ services:
       DISABLE_LOGGING: ${DISABLE_LOGGING:-true}
     volumes:
       - laravel-app-code:/var/www
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
     networks:
       - toolshop-net
 
   web:
-    # Upstream testsmith/practice-software-testing-web publishes only the :latest tag.
-    image: testsmith/practice-software-testing-web:${TOOLSHOP_WEB_TAG:-latest}
+    # Upstream testsmith/practice-software-testing-web:latest is linux/arm64-only on Docker Hub,
+    # causing 'exec format error' on linux/amd64 runners; use official multi-arch nginx instead.
+    image: nginx:${NGINX_IMAGE_TAG:-1.27.5-alpine}
     restart: unless-stopped
     depends_on:
       laravel-api:
-        condition: service_started
+        condition: service_healthy
     ports:
       - "8091:80"
+    volumes:
+      - laravel-app-code:/var/www:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/status >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+      start_period: 3s
     networks:
       - toolshop-net
 
@@ -62,6 +78,12 @@ services:
     ports:
       - "${TOOLSHOP_UI_PORT:-4200}:4200"
     command: ["ng", "serve", "--host", "0.0.0.0", "--port", "4200"]
+    healthcheck:
+      test: ["CMD-SHELL", "node -e 'fetch(\"http://127.0.0.1:4200/\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 15s
     networks:
       - toolshop-net
 
