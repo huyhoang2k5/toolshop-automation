@@ -1,4 +1,6 @@
+
 import json
+
 import pytest
 from playwright.sync_api import Route, expect
 
@@ -7,109 +9,215 @@ from pages.product_page import ProductPage
 from utils.data_factory import parse_price
 
 
+def create_home_page(page, app_config):
+    """Create a HomePage using the current application configuration."""
+    return HomePage(
+        page,
+        app_config["base_url"],
+        app_config["route_prefix"],
+    )
+
+
+def create_product_page(page, app_config):
+    """Create a ProductPage using the current application configuration."""
+    return ProductPage(
+        page,
+        app_config["base_url"],
+        app_config["route_prefix"],
+    )
+
+
 @pytest.mark.ui
 @pytest.mark.mock
-def test_network_block_images_catalog_remains_functional(page, app_config):
-    '''Objective: verify catalog and product navigation remain functional when image resources are blocked. Precondition: home page accessed with Playwright route aborting image requests. Expected Result: image requests are blocked while products, names, prices and product details render and function normally.'''
-    home = HomePage(page, app_config['base_url'], app_config['route_prefix'])
-    product = ProductPage(page, app_config['base_url'], app_config['route_prefix'])
-    blocked_images: list[str] = []
-    page_errors: list[Exception] = []
+def test_network_block_images_catalog_remains_functional(
+    page, app_config
+):
+    """
+    Objective:
+        Verify that the product catalog remains functional when image
+        resources are blocked.
 
-    def _handle_image_blocking(route: Route) -> None:
-        if route.request.resource_type == 'image':
+    Precondition:
+        The home page is accessed with Playwright intercepting image requests.
+
+    Expected Result:
+        Image requests are blocked, but product names, prices, and product
+        details remain visible and functional.
+    """
+    home = create_home_page(page, app_config)
+    product = create_product_page(page, app_config)
+
+    blocked_images = []
+    page_errors = []
+
+    # Intercept image requests and allow other resources to continue.
+    def handle_image_blocking(route: Route):
+        if route.request.resource_type == "image":
             blocked_images.append(route.request.url)
             route.abort()
         else:
             route.continue_()
 
-    def _record_page_error(error: Exception) -> None:
+    def record_page_error(error):
         page_errors.append(error)
 
-    page.on('pageerror', _record_page_error)
-    page.route('**/*', _handle_image_blocking)
+    page.on("pageerror", record_page_error)
+    page.route("**/*", handle_image_blocking)
+
     try:
+        # Open the catalog with image requests blocked.
         home.open()
+
         expect(home.product_cards().first).to_be_visible()
         expect(home.product_names().first).to_be_visible()
         expect(home.product_prices().first).to_be_visible()
 
+        # Capture the first product's expected information.
         expected_name = home.product_names().first.inner_text().strip()
-        expected_price = parse_price(home.product_prices().first.inner_text())
-        assert expected_name, 'First product name should not be empty when images are blocked'
-        assert expected_price > 0, f'Expected positive price, got {expected_price}'
-        assert blocked_images, 'Expected at least one image request to be intercepted and aborted'
+        expected_price = parse_price(
+            home.product_prices().first.inner_text()
+        )
 
+        assert expected_name, (
+            "The first product name should remain visible "
+            "when images are blocked."
+        )
+        assert expected_price > 0, (
+            f"Expected a positive product price, got {expected_price}."
+        )
+        assert blocked_images, (
+            "No image requests were intercepted and aborted."
+        )
+
+        # Navigate to the product details page.
         home.open_first_product()
+
         expect(product.product_name()).to_be_visible()
         expect(product.product_name()).to_have_text(expected_name)
+
         expect(product.product_price()).to_be_visible()
-        assert parse_price(product.product_price().inner_text()) == expected_price
+        assert (
+            parse_price(product.product_price().inner_text())
+            == expected_price
+        ), "Product detail price does not match the catalog price."
+
         expect(product.product_description()).to_be_visible()
-        assert product.product_description().inner_text().strip()
-        expect(product.quantity()).to_have_value('1')
-        assert not page_errors, f'Unexpected uncaught page errors while blocking images: {page_errors}'
+        assert product.product_description().inner_text().strip(), (
+            "Product description should not be empty."
+        )
+
+        expect(product.quantity()).to_have_value("1")
+
+        # Verify that blocking images did not cause uncaught page errors.
+        assert not page_errors, (
+            "Unexpected uncaught page errors while blocking images: "
+            f"{page_errors}"
+        )
+
     finally:
-        page.unroute('**/*', _handle_image_blocking)
-        page.remove_listener('pageerror', _record_page_error)
+        # Remove the route and event listener after the test.
+        page.unroute("**/*", handle_image_blocking)
+        page.remove_listener("pageerror", record_page_error)
 
 
 @pytest.mark.ui
 @pytest.mark.mock
-def test_network_mock_empty_catalog_no_products_displayed(page, app_config):
-    '''Objective: verify UI handles an empty product catalog response cleanly. Precondition: catalog endpoint intercepted via page.route returning HTTP 200 with empty data list. Expected Result: catalog request is mocked, loading finishes, zero product cards or pagination render, and core navigation/search controls remain usable.'''
-    home = HomePage(page, app_config['base_url'], app_config['route_prefix'])
+def test_network_mock_empty_catalog_no_products_displayed(
+    page, app_config
+):
+    """
+    Objective:
+        Verify that the UI handles an empty product catalog response.
+
+    Precondition:
+        The catalog API is intercepted and returns HTTP 200 with an empty
+        product list.
+
+    Expected Result:
+        The catalog displays no products or pagination.
+        Loading indicators disappear.
+        Search and sorting controls remain visible.
+    """
+    home = create_home_page(page, app_config)
+
     catalog_endpoint = f"{app_config['api_url']}/products"
-    intercepted_requests: list[tuple[str, str]] = []
+    intercepted_requests = []
+
     empty_payload = {
-        'current_page': 1,
-        'data': [],
-        'from': None,
-        'last_page': 1,
-        'per_page': 9,
-        'to': None,
-        'total': 0,
+        "current_page": 1,
+        "data": [],
+        "from": None,
+        "last_page": 1,
+        "per_page": 9,
+        "to": None,
+        "total": 0,
     }
 
-    def _is_catalog_request(url: str) -> bool:
-        return url.split('?', 1)[0] == catalog_endpoint
+    def is_catalog_request(url: str) -> bool:
+        return url.split("?", 1)[0] == catalog_endpoint
 
-    def _handle_empty_catalog(route: Route) -> None:
+    # Return an empty catalog for GET or QUERY requests.
+    def handle_empty_catalog(route: Route):
         request = route.request
-        if request.method in ('GET', 'QUERY'):
-            intercepted_requests.append((request.method, request.url))
+
+        if request.method in ("GET", "QUERY"):
+            intercepted_requests.append(
+                (request.method, request.url)
+            )
+
             route.fulfill(
                 status=200,
                 headers={
-                    'Content-Type': 'application/json',
-                    'Access-Control-Allow-Origin': '*',
+                    "Content-Type": "application/json",
+                    "Access-Control-Allow-Origin": "*",
                 },
                 body=json.dumps(empty_payload),
             )
         else:
             route.continue_()
 
-    page.route(_is_catalog_request, _handle_empty_catalog)
+    page.route(is_catalog_request, handle_empty_catalog)
+
     try:
+        # Wait for the mocked catalog response while opening the page.
         with page.expect_response(
-            lambda response: response.request.method in ('GET', 'QUERY')
-            and _is_catalog_request(response.url)
+            lambda response: (
+                response.request.method in ("GET", "QUERY")
+                and is_catalog_request(response.url)
+            )
         ) as mocked_response:
             home.open()
 
-        assert intercepted_requests, 'Catalog API request was not intercepted'
-        assert mocked_response.value.status == 200
-        mocked_body = mocked_response.value.json()
-        assert mocked_body['data'] == []
-        assert mocked_body['total'] == 0
+        response = mocked_response.value
 
+        # Verify that the API request was intercepted successfully.
+        assert intercepted_requests, (
+            "The catalog API request was not intercepted."
+        )
+        assert response.status == 200, (
+            f"Expected HTTP 200, received {response.status}."
+        )
+
+        mocked_body = response.json()
+
+        assert mocked_body["data"] == [], (
+            "The mocked catalog response should contain no products."
+        )
+        assert mocked_body["total"] == 0, (
+            "The mocked catalog total should be zero."
+        )
+
+        # Verify that the empty catalog is rendered correctly.
         expect(home.search_input()).to_be_visible()
         expect(home.sort_select()).to_be_visible()
         expect(home.catalog_container()).to_be_visible()
+
         expect(home.loading_skeletons()).to_have_count(0)
         expect(home.product_cards()).to_have_count(0)
         expect(home.product_names()).to_have_count(0)
         expect(home.product_prices()).to_have_count(0)
         expect(home.pagination_items()).to_have_count(0)
+
     finally:
-        page.unroute(_is_catalog_request, _handle_empty_catalog)
+        # Remove the mocked route after the test.
+        page.unroute(is_catalog_request, handle_empty_catalog)
