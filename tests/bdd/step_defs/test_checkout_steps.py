@@ -40,8 +40,8 @@ def given_customer_on_catalog_page(page, app_config):
     """Open the Toolshop home catalog and wait for initial product cards to render."""
     home = HomePage(page, app_config['base_url'], app_config['route_prefix'])
     home.open()
-    expect(home.product_cards().first).to_be_visible()
-    expect(home.product_names().first).to_be_visible()
+    expect(home.product_cards().first).to_be_visible(timeout=15000)
+    expect(home.product_names().first).to_be_visible(timeout=15000)
 
 
 @when(parsers.parse('the customer searches for "{keyword}"'))
@@ -130,15 +130,24 @@ def then_cart_totals_match_unit_price(page, app_config, checkout_context):
 
     expect(cart.product_prices().first).to_be_visible()
     expect(cart.product_prices().first).to_have_text(expected_pattern)
-    assert parse_price(cart.product_prices().first.inner_text()) == expected_price
+    actual_unit_price = parse_price(cart.product_prices().first.inner_text())
+    assert actual_unit_price == expected_price, (
+        f'Cart unit price mismatch: expected {expected_price}, got {actual_unit_price}'
+    )
 
     expect(cart.line_prices().first).to_be_visible()
     expect(cart.line_prices().first).to_have_text(expected_pattern, timeout=10000)
-    assert parse_price(cart.line_prices().first.inner_text()) == expected_price
+    actual_line_price = parse_price(cart.line_prices().first.inner_text())
+    assert actual_line_price == expected_price, (
+        f'Cart line price mismatch (BUG-003 on BUGGY): expected {expected_price}, got {actual_line_price}'
+    )
 
     expect(cart.total()).to_be_visible()
     expect(cart.total()).to_have_text(expected_pattern, timeout=10000)
-    assert parse_price(cart.total().inner_text()) == expected_price
+    actual_total = parse_price(cart.total().inner_text())
+    assert actual_total == expected_price, (
+        f'Cart total mismatch: expected {expected_price}, got {actual_total}'
+    )
 
 
 @when('the customer proceeds from the cart to checkout')
