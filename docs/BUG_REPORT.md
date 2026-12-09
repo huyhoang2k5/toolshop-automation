@@ -1,6 +1,5 @@
 # BÁO CÁO LỖI TOOLSHOP AUTOMATION TESTING
 
-Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hiện khi chạy cùng một bộ kiểm thử tự động trên hai môi trường:
 Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hiện khi chạy cùng một bộ kiểm thử tự động (41 lượt thực thi) trên hai môi trường:
 - **PROD (`practicesoftwaretesting.com` & Docker `sprint5:2.5`):**
   - Cục bộ PROD Public Chromium (Stage 9B.5): **41/41 PASS**.
@@ -244,3 +243,121 @@ Báo cáo tổng hợp **7 lỗi nghiệp vụ độc lập** được phát hi�
    - Khi không bị Cloudflare Turnstile trên Azure IP chặn: cả chạy **cục bộ BUGGY Public** (Stage 9B.5 Run 2: `155.94s`) và **GitHub Actions `workflow_dispatch` (`buggy_target=docker`, Run #5: `46.27s`, Run #8: `46.87s`)** đều cho kết quả đồng nhất **`30 passed, 11 failed, 0 error`**, khớp đúng **7 lỗi nghiệp vụ `BUG-001`..`BUG-007`**.
    - ![Báo cáo HTML BUGGY Docker Run #8 với 11 Failed, 30 Passed](screenshots/ci/run8-buggy-docker-report.png)
 5. **Các sự cố mạng/hạ tầng tạm thời khác:** Lỗi `HTTP 522` Cloudflare origin timeout trên `with-bugs.practicesoftwaretesting.com` từng ghi nhận ở Run 1 cục bộ Stage 9B.5 (`13 failed, 28 passed`), `ECONNRESET`, hoặc lỗi TLS proxy trên Firefox/WebKit tại máy cục bộ đều là sự cố hạ tầng, không tính là lỗi nghiệp vụ Toolshop.
+
+---
+
+## 4. Hướng dẫn tái hiện lỗi (Bug Reproduction Guide)
+
+Mục này cung cấp quy trình chuẩn để bất kỳ thành viên hoặc người đánh giá nào cũng có thể tự tái hiện nhanh **7/7 lỗi nghiệp vụ (`BUG-001`..`BUG-007`)**, đối chiếu trực tiếp giữa môi trường **PROD (PASS)** và **BUGGY (FAIL)**, cũng như kiểm tra bằng chứng Trace Viewer an toàn.
+
+### 4.1. Chuẩn bị môi trường cục bộ
+
+1. **Cài đặt thư viện Python và trình duyệt Playwright:**
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   playwright install chromium
+   ```
+
+2. **Kiểm tra cấu hình môi trường mẫu:**
+   - Bộ kiểm thử tự động chuyển đổi giữa **PROD** (`https://practicesoftwaretesting.com`) và **BUGGY** (`https://with-bugs.practicesoftwaretesting.com`, `ROUTE_PREFIX=/#`) thông qua cờ `--env=prod` hoặc `--env=buggy`.
+   - Có thể tham khảo `.env.example` (PROD) và `.env.buggy.example` (BUGGY); không commit tệp `.env` thật lên Git.
+
+### 4.2. Tái hiện nhanh từng lỗi bằng Pytest (Khuyến nghị)
+
+Nguyên tắc đối chứng: chạy **cùng một node ID** trên `--env=prod` (kỳ vọng **PASSED**) rồi chạy lại trên `--env=buggy` (kỳ vọng **FAILED** đúng dấu hiệu lỗi).
+
+| Bug ID | Lệnh tái hiện trên BUGGY | Kết quả kỳ vọng trên PROD | Dấu hiệu thất bại trên BUGGY |
+|---|---|---|---|
+| `BUG-001` | `pytest tests/api/test_registration.py::test_registration_valid_data_account_created tests/api/test_auth.py::test_profile_valid_token_user_details_returned --env=buggy -v` | `2 passed` | `2 failed` – thông báo `Security violation: ... exposes password field` |
+| `BUG-002` | `pytest tests/ui/test_product.py::test_product_quantity_increase_decrease_value_updated --env=buggy --browser chromium -v` | `1 passed` | `1 failed` – ô `[data-test="quantity"]` giữ nguyên `'1'` sau khi bấm `+` |
+| `BUG-003` | `pytest tests/ui/test_cart.py::test_cart_add_product_correct_item_displayed tests/ui/test_cart.py::test_cart_quantity_update_recalculates_line_and_total tests/bdd/step_defs/test_checkout_steps.py --env=buggy --browser chromium -v` | `4 passed` | `4 failed` – cột `[data-test="line-price"]` luôn hiển thị `$00.00` |
+| `BUG-004` | `pytest tests/ui/test_cart.py::test_cart_remove_product_clears_cart --env=buggy --browser chromium -v` | `1 passed` | `1 failed` – sản phẩm vẫn còn trong bảng giỏ hàng sau khi bấm nút xóa |
+| `BUG-005` | `pytest tests/ui/test_account.py::test_account_profile_displays_registered_user_details --env=buggy --browser chromium -v` | `1 passed` | `1 failed` – `[data-test="first-name"]` hiển thị Last Name (`Tester`) thay vì First Name (`Automation`) |
+| `BUG-006` | `pytest tests/ui/test_contact.py::test_contact_form_valid_submission_with_empty_attachment_succeeds --env=buggy --browser chromium -v` | `1 passed` | `1 failed` – hiển thị cảnh báo `"Subject is required"` dù đã chọn `"Customer service"` |
+| `BUG-007` | `pytest tests/api/test_auth.py::test_profile_update_first_name_persists_changes --env=buggy -v` | `1 passed` | `1 failed` – `PUT /users/{id}` trả `200 {"success": true}` nhưng `GET /users/me` vẫn giữ `first_name` cũ |
+
+Chạy đối chứng toàn bộ bộ kiểm thử (41 lượt thực thi):
+
+```bash
+# 1. Đối chứng trên PROD (kỳ vọng: 41 passed)
+pytest --env=prod --browser chromium -n 2 --html=reports/prod-report.html --self-contained-html
+
+# 2. Tái hiện toàn bộ 7 lỗi trên BUGGY (kỳ vọng: 30 passed, 11 failed, 0 error; KHÔNG dùng --reruns)
+pytest --env=buggy --browser chromium --html=reports/buggy-report.html --self-contained-html
+```
+
+Chạy riêng từng lớp kiểm thử do thành viên API & BDD phụ trách:
+
+```bash
+# Lớp API trên PROD (kỳ vọng: 14 passed) và BUGGY (kỳ vọng: 11 passed, 3 failed -> BUG-001 & BUG-007)
+pytest tests/api/ --env=prod -v
+pytest tests/api/ --env=buggy -v
+
+# Lớp BDD Checkout End-to-End trên PROD (kỳ vọng: 2 passed) và BUGGY (kỳ vọng: 2 failed -> BUG-003)
+pytest tests/bdd/ --env=prod --browser chromium -v
+pytest tests/bdd/ --env=buggy --browser chromium -v
+```
+
+### 4.3. Tái hiện thủ công nhanh lớp API bằng `curl` (`BUG-001` & `BUG-007`)
+
+Có thể kiểm chứng trực tiếp phản hồi thô từ API BUGGY (`https://api-with-bugs.practicesoftwaretesting.com`) mà không cần mở trình duyệt:
+
+```bash
+# Bước 1: Đăng ký tài khoản mới trên BUGGY (tái hiện BUG-001: response JSON chứa khóa "password")
+EMAIL="repro-$(date +%s)@example.com"
+curl -s -X POST "https://api-with-bugs.practicesoftwaretesting.com/users/register" \
+  -H "Accept: application/json" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"first_name\": \"Automation\",
+    \"last_name\": \"Tester\",
+    \"address\": \"Damrak 12\",
+    \"city\": \"Amsterdam\",
+    \"state\": \"North Holland\",
+    \"country\": \"NL\",
+    \"postcode\": \"1012AB\",
+    \"phone\": \"0123456789\",
+    \"dob\": \"1990-01-01\",
+    \"email\": \"$EMAIL\",
+    \"password\": \"StrongPass!12345\"
+  }" | python3 -m json.tool
+```
+
+> **Quan sát `BUG-001`:** JSON phản hồi HTTP `201` trên BUGGY chứa trường `"password"` dạng chuỗi băm; trên `https://api.practicesoftwaretesting.com/users/register` (PROD) trường này hoàn toàn không xuất hiện.
+> **Lưu ý:** Sau khi đăng nhập (`POST /users/login`) lấy `access_token` và gọi `PUT /users/{id}` với `first_name` mới rồi gọi lại `GET /users/me`, `first_name` vẫn giữ nguyên `"Automation"` (`BUG-007`).
+
+### 4.4. Xử lý khi BUGGY Public bị Cloudflare Turnstile chặn & dùng Docker cục bộ
+
+- Trên một số dải IP cloud/CI (như GitHub-hosted runner), trang UI `https://with-bugs.practicesoftwaretesting.com` có thể trả về màn hình xác minh Cloudflare Turnstile (`HTTP 403`, header `cf-mitigated=challenge`). Trong trường hợp đó:
+  1. **Lớp API (`tests/api/`)** vẫn chạy trực tiếp không bị chặn (`11 passed, 3 failed` cho `BUG-001` và `BUG-007`).
+  2. Để tái hiện đủ cả **7/7 lỗi (UI + API + BDD)** không phụ thuộc Cloudflare, khởi chạy bản Docker BUGGY cục bộ trong thư mục `toolshop/`:
+
+     ```bash
+     # Khởi chạy Toolshop BUGGY Docker (image sprint5-with-bugs:2.5)
+     cd toolshop
+     WEB_IMAGE_TAG=sprint5-with-bugs:2.5 API_IMAGE_TAG=sprint5-with-bugs:2.5 docker compose up -d
+     cd ..
+
+     # Chờ ứng dụng sẵn sàng rồi chạy bộ kiểm thử trỏ vào localhost
+     python -m utils.wait_for_app --base-url http://localhost:4200 --api-url http://localhost:8091
+     TEST_ENV=buggy BASE_URL=http://localhost:4200 API_URL=http://localhost:8091 ROUTE_PREFIX=/# \
+       pytest --env=buggy --browser chromium -v
+     ```
+
+### 4.5. Xem Playwright Trace và làm sạch dữ liệu nhạy cảm trước khi chia sẻ
+
+- Nhờ cấu hình `--tracing=retain-on-failure --screenshot=only-on-failure` trong `pytest.ini`, mỗi test thất bại tự động lưu ảnh chụp màn hình và tệp `trace.zip` trong thư mục `test-results/`.
+- Mở Trace Viewer để soi từng bước UI, DOM snapshot và request/response mạng:
+
+  ```bash
+  playwright show-trace test-results/<ten-thu-muc-test>/trace.zip
+  ```
+
+- **Bắt buộc trước khi gửi hoặc lưu trữ báo cáo/trace:** chạy tiện ích làm sạch dữ liệu nhạy cảm để che JWT token, mật khẩu và cookie:
+
+  ```bash
+  python -m utils.sanitize_artifacts --root test-results --strict
+  ```
