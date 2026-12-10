@@ -36,13 +36,13 @@
 | Lê Minh Hưng | Xây dựng UI Testing, Data-driven Testing, Network Mocking, kiểm thử hồi quy và thu thập minh chứng lỗi giao diện. |
 | Đoàn Việt Ân | Xây dựng API Testing, BDD Testing, phân tích lỗi, hoàn thiện BUG_REPORT, README và bảng Test Case. |
 
-> **Phân biệt phân công và đóng góp thực tế trên GitHub:** Bảng trên ghi nhận phần việc được phân công theo thống nhất của nhóm. Tính đến thời điểm mở PR #3, lịch sử commit/Pull Request được xác minh trực tiếp trên nhánh `main` của GitHub mới ghi nhận tác giả tài khoản `huyhoang2k5` (chưa có commit/PR độc lập trên GitHub từ hai thành viên còn lại). Tài liệu giữ nguyên trạng thái thực tế này và không tự suy đoán MSSV hay GitHub Username.
+> **Xác nhận phân công và đóng góp thực tế trên GitHub:** Bảng trên ghi nhận phần việc được phân công theo thống nhất của nhóm. Trên nhánh `main` và tab Contributors của GitHub đã ghi nhận đầy đủ đóng góp commit/Pull Request thực tế từ cả **3 thành viên**: `huyhoang2k5` (PR #1–#3), `mmhung` (PR #4 — `feature/ui-testing-review`) và `doanvietan` (PR #5 — `docs/api-bdd-bug-review`). Tài liệu giữ nguyên phạm vi phân công và không tự suy đoán MSSV hay thông tin ngoài dữ liệu xác minh.
 
 ---
 
 ## 3. Cấu trúc thư mục
 
-Danh sách **80 tệp được quản lý trong Git** (64 tệp mã nguồn/cấu hình đã hợp nhất qua PR #1–#2 cùng 16 ảnh minh chứng CI/GitHub bổ sung ở PR #3):
+Danh sách **82 tệp được quản lý trong Git** (64 tệp mã nguồn/cấu hình qua PR #1–#2, 16 ảnh minh chứng CI/GitHub ở PR #3, [`docs/UI_TESTING_REVIEW.md`](docs/UI_TESTING_REVIEW.md) ở PR #4 và [`docs/API_BDD_TESTING_REVIEW.md`](docs/API_BDD_TESTING_REVIEW.md) ở PR #5):
 
 ```text
 toolshop-automation/
@@ -54,7 +54,9 @@ toolshop-automation/
 │   ├── contact_data.json                        # Dữ liệu biểu mẫu liên hệ hợp lệ
 │   └── search_data.json                         # Bộ từ khóa tìm kiếm sản phẩm
 ├── docs/
-│   ├── BUG_REPORT.md                            # Báo cáo chuẩn hóa 7 lỗi nghiệp vụ độc lập
+│   ├── API_BDD_TESTING_REVIEW.md              # Báo cáo rà soát API (14) & BDD (2) (bổ sung từ PR #5)
+│   ├── BUG_REPORT.md                            # Báo cáo chuẩn hóa 7 lỗi nghiệp vụ độc lập & hướng dẫn tái hiện
+│   ├── UI_TESTING_REVIEW.md                     # Báo cáo rà soát UI Testing (25 lượt) (bổ sung từ PR #4)
 │   └── screenshots/
 │       ├── BUG-001/ ... BUG-007/                # Ảnh & JSON đã làm sạch minh họa 7 lỗi nghiệp vụ
 │       ├── ci/                                  # Ảnh GitHub Actions runs, pytest-html, Cloudflare & Trace Viewer
@@ -275,7 +277,7 @@ Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) thực hiện ki
 
 ### Minh chứng GitHub Actions & Pull Requests thực tế
 
-- **Pull Requests đã merge trên GitHub ([PR #1](https://github.com/huyhoang2k5/toolshop-automation/pull/1) và [PR #2](https://github.com/huyhoang2k5/toolshop-automation/pull/2)):**
+- **Pull Requests đã merge trên GitHub ([PR #1](https://github.com/huyhoang2k5/toolshop-automation/pull/1), [PR #2](https://github.com/huyhoang2k5/toolshop-automation/pull/2), [PR #3](https://github.com/huyhoang2k5/toolshop-automation/pull/3), [PR #4](https://github.com/huyhoang2k5/toolshop-automation/pull/4) — `mmhung`, [PR #5](https://github.com/huyhoang2k5/toolshop-automation/pull/5) — `doanvietan`):**
   ![Danh sách PR đã merge](docs/screenshots/github/prs-merged-list.png)
   ![PR #1 đã merge vào main](docs/screenshots/github/pr1-merged.png)
   ![PR #2 đã merge vào main](docs/screenshots/github/pr2-merged.png)
@@ -323,7 +325,7 @@ Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) thực hiện ki
 
 ## 9. Bảng đối chiếu tiêu chí đề bài
 
-Đánh giá trung thực theo bằng chứng thực tế trong repository và GitHub tính đến thời điểm chuẩn bị PR #3:
+Đánh giá trung thực theo bằng chứng thực tế trong repository và GitHub tính đến sau khi hoàn tất PR #5 (chuẩn bị PR #6):
 
 | Hạng mục đề bài | Trạng thái | Bằng chứng đối chiếu trực tiếp |
 |---|---|---|
@@ -348,8 +350,8 @@ Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) thực hiện ki
 | BDD Scenario Outline và Examples | **PASS** | `tests/bdd/features/checkout.feature` (`pliers` + `Cash on Delivery`, `hammer` + `Bank Transfer`) gắn với `test_checkout_steps.py`. |
 | Public repository | **PASS** | <https://github.com/huyhoang2k5/toolshop-automation> truy cập công khai. |
 | Branch protection | **PASS** | Đã xác minh cấu hình thực tế qua GitHub API: `enforce_admins: true`, required checks `PROD (chromium|firefox|webkit)`, `strict: true`, `allow_force_pushes: false`, `allow_deletions: false`. |
-| Tối thiểu 3 PR đã merge | **PARTIAL** | Hiện đã merge **2 PR** (`#1` ở `78c51dd` và `#2` ở `fa388fe`); PR #3 (`docs/final-project-documentation`) đang hoàn thiện và chờ merge vào `main`. |
-| Đóng góp thật của thành viên | **MISSING** | Bảng phân công mục 2 đã chốt tên thành viên và phần việc phụ trách; tuy nhiên lịch sử commit/PR thực tế trên GitHub hiện mới ghi nhận tài khoản `huyhoang2k5` (chưa đạt tiêu chí đóng góp GitHub độc lập của tất cả thành viên). |
+| Tối thiểu 3 PR đã merge | **PASS** | Đã merge **5 PR** vào `main` ([PR #1](https://github.com/huyhoang2k5/toolshop-automation/pull/1), [PR #2](https://github.com/huyhoang2k5/toolshop-automation/pull/2), [PR #3](https://github.com/huyhoang2k5/toolshop-automation/pull/3) bởi `huyhoang2k5`; [PR #4](https://github.com/huyhoang2k5/toolshop-automation/pull/4) bởi `mmhung`; [PR #5](https://github.com/huyhoang2k5/toolshop-automation/pull/5) bởi `doanvietan`), đầy đủ mô tả và kết quả CI. |
+| Đóng góp thật của thành viên | **PASS** | Lịch sử commit/PR thực tế trên nhánh `main` và tab Contributors của GitHub ghi nhận đủ cả **3 thành viên**: `huyhoang2k5`, `mmhung` (`Le Minh Hung`) và `doanvietan` (`Đoàn Việt Ân`). |
 | CI matrix | **PASS** | Run #5, Run #6, Run #8 hoàn thành thành công toàn bộ matrix `chromium`, `firefox`, `webkit` (`41/41`). |
 | HTML report | **PASS** | Sinh báo cáo `pytest-html` `--self-contained-html` ở cục bộ và trong 4 artifact của mỗi CI run (`report.html`). |
 | Trace | **PASS** | `pytest.ini` bật `--tracing=retain-on-failure`; đã trích xuất và mở thành công Trace Viewer trên bản trace đã sanitize (`trace-viewer-bug003-docker.png`). |

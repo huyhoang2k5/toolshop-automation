@@ -72,7 +72,7 @@ Qua quá trình rà soát 4 tệp trong `tests/api/`, các tiêu chí kiến tr�
   2. Bảng lệnh `pytest` tái hiện trực tiếp từng lỗi `BUG-001`..`BUG-007` kèm kết quả đối chứng PROD (PASS) vs BUGGY (FAIL).
   3. Lệnh `curl` tái hiện thủ công nhanh nhóm lỗi bảo mật & lưu dữ liệu API (`BUG-001`, `BUG-007`).
   4. Hướng dẫn xử lý khi BUGGY Public bị Cloudflare Turnstile chặn bằng cách chạy Docker cục bộ (`sprint5-with-bugs:2.5`) hoặc chạy riêng lớp API (`tests/api/`).
-  5. Hướng dẫn mở Playwright Trace Viewer (`playwright show-trace`) và làm sạch dữ liệu nhạy cảm bằng `python -m utils.sanitize_artifacts --root test-results --strict` trước khi chia sẻ.
+  5. Hướng dẫn mở Playwright Trace Viewer (`playwright show-trace`) và làm sạch dữ liệu nhạy cảm bằng `python -m utils.sanitize_artifacts test-results --strict` trước khi chia sẻ.
 
 ---
 
