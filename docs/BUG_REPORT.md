@@ -317,7 +317,7 @@ curl -s -X POST "https://api-with-bugs.practicesoftwaretesting.com/users/registe
     \"address\": \"Damrak 12\",
     \"city\": \"Amsterdam\",
     \"state\": \"North Holland\",
-    \"country\": \"NL\",
+    \"country\": \"Netherlands\",
     \"postcode\": \"1012AB\",
     \"phone\": \"0123456789\",
     \"dob\": \"1990-01-01\",
@@ -359,5 +359,5 @@ curl -s -X POST "https://api-with-bugs.practicesoftwaretesting.com/users/registe
 - **Bắt buộc trước khi gửi hoặc lưu trữ báo cáo/trace:** chạy tiện ích làm sạch dữ liệu nhạy cảm để che JWT token, mật khẩu và cookie:
 
   ```bash
-  python -m utils.sanitize_artifacts --root test-results --strict
+  python -m utils.sanitize_artifacts test-results --strict
   ```
